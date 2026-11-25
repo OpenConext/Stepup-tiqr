@@ -44,10 +44,10 @@ Feature: A tiqr authentication must only complete the SAML request of the user t
     Then the page contains a successful SAMLResponse for "attacker"
     When I press "Submit"
     Then the service provider response is for "attacker"
-    # Same session id: the authentication of the attacker is still known to tiqr for this session
+    # Same session id: the authentication of the attacker is still known to tiqr for this session.
+    # The victim must either be asked to authenticate, or the request must be rejected.
     When "victim" starts an authentication on the demo SP
-    Then I should see "Log in with tiqr"
-    And the page does not contain a successful SAMLResponse
+    Then the page shows a tiqr challenge or a failed SAMLResponse
 
   Scenario: The victim can still authenticate with his own token when a request of another user was replaced
     When "attacker" starts an authentication on the demo SP

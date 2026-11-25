@@ -21,7 +21,6 @@ declare(strict_types = 1);
 namespace Surfnet\Tiqr\Tiqr;
 
 use Psr\Log\LoggerInterface;
-use Surfnet\GsspBundle\Service\AuthenticationService;
 use Surfnet\Tiqr\Tiqr\Legacy\TiqrService;
 use Surfnet\Tiqr\Tiqr\Legacy\TiqrUserRepository;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -37,8 +36,7 @@ class TiqrFactory
         TiqrConfigurationInterface $configuration,
         RequestStack $requestStack,
         LoggerInterface $logger,
-        string $appSecret,
-        AuthenticationService $authenticationService
+        string $appSecret
     ): TiqrService {
         $options = $configuration->getTiqrOptions();
 
@@ -56,8 +54,7 @@ class TiqrFactory
             $requestStack,
             $logger,
             $appSecret,
-            $options['name'],
-            $authenticationService
+            $options['name']
         );
     }
 

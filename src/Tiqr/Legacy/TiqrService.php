@@ -78,8 +78,7 @@ final class TiqrService implements TiqrServiceInterface
         private readonly RequestStack $requestStack,
         private readonly LoggerInterface $logger,
         private readonly string $appSecret,
-        private readonly string $accountName,
-        private readonly AuthenticationService $authenticationService // From: Stepup-gssp-bundel
+        private readonly string $accountName
     ) {
     }
 
@@ -223,6 +222,20 @@ final class TiqrService implements TiqrServiceInterface
     }
 
     /**
+     * @see TiqrServiceInterface::getAuthenticatedUser()
+     */
+    public function getAuthenticatedUser(): string
+    {
+        $this->initSession();
+        $authenticatedUserId = $this->tiqrService->getAuthenticatedUser($this->session->getId());
+        if ($authenticatedUserId === null) {
+            throw new TiqrServerRuntimeException('No authenticated user');
+        }
+
+        return $authenticatedUserId;
+    }
+
+    /**
      * @see TiqrServiceInterface::isAuthenticated()
      */
     public function isAuthenticated(): bool
@@ -230,23 +243,6 @@ final class TiqrService implements TiqrServiceInterface
         $this->initSession();
         $authenticatedUserId = $this->tiqrService->getAuthenticatedUser($this->session->getId());
         if ($authenticatedUserId === null) {
-            return false;
-        }
-
-        // Check that the tiqr user id that was authenticated by tiqr matches the user id (Subject nameID) that
-        // was asked for in the GSSP authentication request
-        try {
-            $nameId = $this->authenticationService->getNameId();
-        } catch (Exception $e) {
-            $this->logger->error('Unable to determine the user of the authentication request', ['exception' => $e]);
-            return false;
-        }
-        if ($authenticatedUserId !== $nameId) {
-            $this->logger->error(sprintf(
-                'The authenticated tiqr user "%s" does not match the user "%s" of the authentication request',
-                $authenticatedUserId,
-                $nameId
-            ));
             return false;
         }
 

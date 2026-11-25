@@ -854,6 +854,24 @@ class TiqrContext implements Context
         );
     }
 
+    /**
+     * The authentication request was not completed: either tiqr asks for a (new) authentication, or the
+     * request was rejected with a SAMLResponse that does not have a success status.
+     */
+    #[Then('/^the page shows a tiqr challenge or a failed SAMLResponse$/')]
+    public function thePageShowsATiqrChallengeOrAFailedSamlResponse(): void
+    {
+        $xml = $this->findSamlResponseXml();
+        if ($xml === null) {
+            $this->minkContext->assertPageContainsText('Log in with tiqr');
+            return;
+        }
+        Assertion::false(
+            $this->isSuccessStatus($xml),
+            sprintf('The page contains a SAMLResponse with a success status for NameID "%s"', $this->nameIdOf($xml))
+        );
+    }
+
     #[Then('/^the page contains a successful SAMLResponse for "([^"]*)"$/')]
     public function thePageContainsASuccessfulSamlResponseFor(string $name): void
     {
