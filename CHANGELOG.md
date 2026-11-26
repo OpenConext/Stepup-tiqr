@@ -1,5 +1,11 @@
 # Stepup-tiqr
 
+## 4.0.12
+* Check that the authenticated tiqr user id is as requested (security)
+
+## 4.0.9-11
+Image rebuilds, no code changes
+
 ## 4.0.8
 * Update xmlseclibs to 3.1.4 to fix canonicalization bypass error (security)
 

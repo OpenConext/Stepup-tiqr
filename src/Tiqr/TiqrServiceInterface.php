@@ -161,6 +161,17 @@ interface TiqrServiceInterface
     public function isAuthenticated(): bool;
 
     /**
+     * Returns the user id of the authenticated user
+     * Throws TiqrServerRuntimeException if no user is authenticated
+     *
+     * @return string the authenticated user id
+     *
+     * @see \Tiqr_Service::getAuthenticatedUser()
+     * @throws TiqrServerRuntimeException
+     */
+    public function getAuthenticatedUser(): string;
+
+    /**
      * Response with authentication challenge QR code.
      *
      * This URL can be used to link directly to the authentication

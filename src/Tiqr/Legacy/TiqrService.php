@@ -193,6 +193,20 @@ final class TiqrService implements TiqrServiceInterface
     }
 
     /**
+     * @see TiqrServiceInterface::getAuthenticatedUser()
+     */
+    public function getAuthenticatedUser(): string
+    {
+        $this->initSession();
+        $authenticatedUserId = $this->tiqrService->getAuthenticatedUser($this->session->getId());
+        if ($authenticatedUserId === null) {
+            throw new TiqrServerRuntimeException('No authenticated user');
+        }
+
+        return $authenticatedUserId;
+    }
+
+    /**
      * @see TiqrServiceInterface::isAuthenticated()
      */
     public function isAuthenticated(): bool
