@@ -63,6 +63,11 @@ class AuthenticationController extends AbstractController
     }
 
     /**
+     * TODO: Refactor function to reduce complexity. Suppressing the warnings now so that the fix applied here is the
+     *       same as the one that was applied to the release/4.0 branch
+     * @SuppressWarnings("PHPMD.CyclomaticComplexity")
+     * @SuppressWarnings("PHPMD.NPathComplexity")
+     * @SuppressWarnings("PHPMD.ExcessiveMethodLength")
      * @throws InvalidArgumentException
      * @throws NoActiveAuthenrequestException
      * @throws UserNotFoundException
