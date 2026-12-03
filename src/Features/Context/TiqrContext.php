@@ -468,8 +468,9 @@ class TiqrContext implements Context
         if ($data === false || $data === '') {
             throw new RuntimeException(sprintf('QR image %s returned no content', $src));
         }
-        $qrcode = new QrReader($data, QrReader::SOURCE_TYPE_BLOB);
-        $content = $qrcode->text();
+        $qrReader = new QrReader($data, QrReader::SOURCE_TYPE_BLOB);
+        // TRY_HARDER to find the "finder patterns" in the QR code to solve intermittent decoding failures
+        $content = $qrReader->text(['TRY_HARDER' => true]);
         if ($content === false) {
             throw new RuntimeException(sprintf(
                 'Could not decode QR (src=%s, status=%d, type=%s, %d bytes, head=%s)',
