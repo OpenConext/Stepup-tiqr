@@ -28,6 +28,8 @@ use Behat\Behat\Hook\Scope\BeforeScenarioScope;
 use Behat\Gherkin\Node\TableNode;
 use Behat\Mink\Driver\BrowserKitDriver;
 use Behat\MinkExtension\Context\MinkContext;
+use DOMDocument;
+use DOMXPath;
 use Exception;
 use GuzzleHttp\Exception\GuzzleException;
 use OCRA;
@@ -85,6 +87,21 @@ class TiqrContext implements Context
      * The authentication result.
      */
     protected Response $authenticatioResponse;
+
+    /**
+     * Named tiqr identities (e.g. "attacker", "victim") registered in the same browser session.
+     *
+     * @var array<string, array{metadata: stdClass, clientSecret: string}>
+     */
+    private array $identities = [];
+
+    /**
+     * The authentication URLs (without the tiqrauth:// part) as shown in the browser, indexed by identity name.
+     *
+     * @var array<string, string>
+     */
+    private array $challenges = [];
+
     public function __construct(
         private readonly TiqrUserRepositoryInterface $tiqrUserRepository,
         private readonly TiqrConfigurationInterface  $configuration,
@@ -114,6 +131,8 @@ class TiqrContext implements Context
     public function restore(BeforeScenarioScope $scope): void
     {
         $this->userAgent = 'Behat UA';
+        $this->identities = [];
+        $this->challenges = [];
     }
 
     /**
@@ -225,14 +244,27 @@ class TiqrContext implements Context
         string $notificationType = '',
         string $notificationAddress = ''
     ): void {
-        [$serviceId, $session, $challenge, $sp, $version] = explode('/', $this->authenticationUrl);
-        [$userId, $serviceId] = explode('@', $serviceId);
+        [$serviceId, $session, $challenge] = explode('/', $this->authenticationUrl);
+        [$userId] = explode('@', $serviceId);
+        $this->sendLogin($userId, $session, $challenge, $this->clientSecret, $notificationType, $notificationAddress);
+    }
+
+    /**
+     * The tiqr app side of an authentication: POST the OCRA response to the service (without browser cookies).
+     */
+    private function sendLogin(
+        string $userId,
+        string $session,
+        string $challenge,
+        string $secret,
+        string $notificationType = '',
+        string $notificationAddress = ''
+    ): void {
         $service = (array)$this->metadata->service;
         $authenticationUrl = $service['authenticationUrl'];
         $ocraSuite = $service['ocraSuite'];
 
-
-        $response = OCRA::generateOCRA($ocraSuite, $this->clientSecret, '', $challenge, '', $session, '');
+        $response = OCRA::generateOCRA($ocraSuite, $secret, '', $challenge, '', $session, '');
         $authenticationBody = [
             'operation' => 'login',
             'sessionKey' => $session,
@@ -432,8 +464,23 @@ class TiqrContext implements Context
         $page = $session->getPage();
         $img = $page->find('css', 'div.qr img');
         $src = $img->getAttribute('src');
-        $qrcode = new QrReader($this->getFileContentsInsecure($src), QrReader::SOURCE_TYPE_BLOB);
-        $content = $qrcode->text();
+        $data = $this->getFileContentsInsecure($src);
+        if ($data === false || $data === '') {
+            throw new RuntimeException(sprintf('QR image %s returned no content', $src));
+        }
+        $qrReader = new QrReader($data, QrReader::SOURCE_TYPE_BLOB);
+        // TRY_HARDER to find the "finder patterns" in the QR code to solve intermittent decoding failures
+        $content = $qrReader->text(['TRY_HARDER' => true]);
+        if ($content === false) {
+            throw new RuntimeException(sprintf(
+                'Could not decode QR (src=%s, status=%d, type=%s, %d bytes, head=%s)',
+                $src,
+                $session->getStatusCode(),
+                (string) ($session->getResponseHeaders()['content-type'][0] ?? '?'),
+                strlen($data),
+                bin2hex(substr($data, 0, 16))
+            ));
+        }
         Assertion::startsWith($content, 'tiqrauth://');
         Assertion::eq(preg_match('/^tiqrauth:\/\/(?P<url>.*)/', $content, $matches), 1);
         if (isset($matches['url'])) {
@@ -733,5 +780,193 @@ class TiqrContext implements Context
             Assertion::isInstanceOf($cookieValue, CookieValue::class);
             Assertion::true($this->trustedDeviceService->isTrustedDevice($cookieValue, $notificationAddress));
         }
+    }
+
+    /**
+     * Register a tiqr token for a named identity, in the current browser session.
+     */
+    #[Given('/^"([^"]*)" has a registered tiqr token$/')]
+    public function identityHasARegisteredToken(string $name): void
+    {
+        $this->theRegistrationQrCodeIsScanned();
+        $this->userRegisterTheService();
+        $this->weHaveARegisteredUser();
+        $this->identities[$name] = ['metadata' => $this->metadata, 'clientSecret' => $this->clientSecret];
+    }
+
+    /**
+     * Start a SAML authentication request for the identity on the demo SP, using the current browser session.
+     */
+    #[When('/^"([^"]*)" starts an authentication on the demo SP$/')]
+    public function identityStartsAuthentication(string $name): void
+    {
+        $this->minkContext->visitPath('/demo/sp');
+        $this->minkContext->fillField('NameID', $this->identifierOf($name));
+        $this->minkContext->pressButton('authenticate');
+    }
+
+    /**
+     * Read the QR code that the browser shows now, and remember it as the challenge for this identity.
+     */
+    #[When('/^I remember the tiqr challenge shown for "([^"]*)"$/')]
+    public function iRememberTheChallengeShownFor(string $name): void
+    {
+        $this->iScanTheTiqrAuthenticationQrcode();
+        $this->challenges[$name] = $this->authenticationUrl;
+    }
+
+    /**
+     * The tiqr app of an identity answers the (remembered) challenge that was shown for an identity.
+     */
+    #[When('/^the app of "([^"]*)" answers the challenge shown for "([^"]*)"$/')]
+    public function appOfAnswersChallengeShownFor(string $name, string $challengeOwner): void
+    {
+        $this->useIdentity($name);
+        $this->authenticationUrl = $this->challengeOf($challengeOwner);
+        $this->appAuthenticates();
+    }
+
+    /**
+     * Same, but the app claims a different userId than the one the challenge was issued for.
+     */
+    #[When('/^the app of "([^"]*)" answers the challenge shown for "([^"]*)" as user "([^"]*)"$/')]
+    public function appOfAnswersChallengeAsUser(string $name, string $challengeOwner, string $asUser): void
+    {
+        $this->useIdentity($name);
+        [, $session, $challenge] = explode('/', $this->challengeOf($challengeOwner));
+        $this->sendLogin($this->identifierOf($asUser), $session, $challenge, $this->clientSecret);
+    }
+
+    /**
+     * Emulate the browser dropping the session cookie.
+     *
+     * In production the native PHP session handler destroys a session that is empty and expires the cookie. A GSSP
+     * transaction ends with an empty session. The mock_file session storage used in the tests does not do this, so the
+     * test has to emulate it.
+     */
+    #[When('the browser drops its expired session cookie')]
+    public function theBrowserDropsItsSessionCookie(): void
+    {
+        /** @var array{name: string} $options */
+        $options = $this->kernel->getContainer()->getParameter('session.storage.options');
+        // Setting a cookie to null removes it from the browser
+        $this->minkContext->getSession()->setCookie($options['name'], null);
+    }
+
+    /**
+     * The GSSP hands the signed SAMLResponse to the browser in a hidden form field, to be posted to the SP.
+     */
+    #[Then('/^the page does not contain a successful SAMLResponse$/')]
+    public function thePageDoesNotContainASuccessfulSamlResponse(): void
+    {
+        $xml = $this->findSamlResponseXml();
+        if ($xml === null) {
+            return;
+        }
+        Assertion::false(
+            $this->isSuccessStatus($xml),
+            sprintf('The page contains a SAMLResponse with a success status for NameID "%s"', $this->nameIdOf($xml))
+        );
+    }
+
+    /**
+     * The authentication request was not completed: either tiqr asks for a (new) authentication, or the
+     * request was rejected with a SAMLResponse that does not have a success status.
+     */
+    #[Then('/^the page shows a tiqr challenge or a failed SAMLResponse$/')]
+    public function thePageShowsATiqrChallengeOrAFailedSamlResponse(): void
+    {
+        $xml = $this->findSamlResponseXml();
+        if ($xml === null) {
+            $this->minkContext->assertPageContainsText('Log in with tiqr');
+            return;
+        }
+        Assertion::false(
+            $this->isSuccessStatus($xml),
+            sprintf('The page contains a SAMLResponse with a success status for NameID "%s"', $this->nameIdOf($xml))
+        );
+    }
+
+    #[Then('/^the page contains a successful SAMLResponse for "([^"]*)"$/')]
+    public function thePageContainsASuccessfulSamlResponseFor(string $name): void
+    {
+        $xml = $this->findSamlResponseXml();
+        Assertion::notNull($xml, 'The page does not contain a SAMLResponse');
+        Assertion::true($this->isSuccessStatus($xml), 'The SAMLResponse does not have a success status');
+        Assertion::eq($this->nameIdOf($xml), $this->identifierOf($name));
+    }
+
+    private function findSamlResponseXml(): ?DOMDocument
+    {
+        $field = $this->minkContext->getSession()->getPage()->find('css', 'input[name="SAMLResponse"]');
+        if ($field === null) {
+            return null;
+        }
+        $xml = base64_decode((string) $field->getAttribute('value'), true);
+        Assertion::string($xml);
+        $document = new DOMDocument();
+        Assertion::true($document->loadXML($xml), 'The SAMLResponse is not valid XML');
+
+        return $document;
+    }
+
+    private function isSuccessStatus(DOMDocument $document): bool
+    {
+        return $this->evaluateString($document, 'string(//samlp:Status/samlp:StatusCode/@Value)')
+            === 'urn:oasis:names:tc:SAML:2.0:status:Success';
+    }
+
+    private function nameIdOf(DOMDocument $document): string
+    {
+        return $this->evaluateString($document, 'string(//saml:Assertion/saml:Subject/saml:NameID)');
+    }
+
+    private function evaluateString(DOMDocument $document, string $expression): string
+    {
+        $result = $this->xpath($document)->evaluate($expression);
+        Assertion::string($result);
+
+        return trim($result);
+    }
+
+    private function xpath(DOMDocument $document): DOMXPath
+    {
+        $xpath = new DOMXPath($document);
+        $xpath->registerNamespace('samlp', 'urn:oasis:names:tc:SAML:2.0:protocol');
+        $xpath->registerNamespace('saml', 'urn:oasis:names:tc:SAML:2.0:assertion');
+
+        return $xpath;
+    }
+
+    #[Then('/^the service provider response is for "([^"]*)"$/')]
+    public function theServiceProviderResponseIsFor(string $name): void
+    {
+        $text = $this->minkContext->getSession()->getPage()->getText();
+        Assertion::contains($text, 'urn:oasis:names:tc:SAML:2.0:status:Success');
+        Assertion::contains($text, $this->identifierOf($name));
+        foreach (array_keys($this->identities) as $other) {
+            if ($other !== $name) {
+                Assertion::notContains($text, $this->identifierOf($other));
+            }
+        }
+    }
+
+    private function useIdentity(string $name): void
+    {
+        Assertion::keyExists($this->identities, $name, sprintf('Unknown identity "%s"', $name));
+        $this->metadata = $this->identities[$name]['metadata'];
+        $this->clientSecret = $this->identities[$name]['clientSecret'];
+    }
+
+    private function identifierOf(string $name): string
+    {
+        Assertion::keyExists($this->identities, $name, sprintf('Unknown identity "%s"', $name));
+        return (string) $this->identities[$name]['metadata']->identity->identifier;
+    }
+
+    private function challengeOf(string $name): string
+    {
+        Assertion::keyExists($this->challenges, $name, sprintf('No challenge remembered for "%s"', $name));
+        return $this->challenges[$name];
     }
 }

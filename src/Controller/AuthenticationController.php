@@ -63,6 +63,11 @@ class AuthenticationController extends AbstractController
     }
 
     /**
+     * TODO: Refactor function to reduce complexity. Suppressing the warnings now so that the fix applied here is the
+     *       same as the one that was applied to the release/4.0 branch
+     * @SuppressWarnings("PHPMD.CyclomaticComplexity")
+     * @SuppressWarnings("PHPMD.NPathComplexity")
+     * @SuppressWarnings("PHPMD.ExcessiveMethodLength")
      * @throws InvalidArgumentException
      * @throws NoActiveAuthenrequestException
      * @throws UserNotFoundException
@@ -123,6 +128,20 @@ class AuthenticationController extends AbstractController
 
         // Are we already logged in with tiqr?
         if ($this->tiqrService->isAuthenticated()) {
+
+            // Check that the tiqr authenticated user id matches the GSSP user id
+            $userId = $this->tiqrService->getAuthenticatedUser();
+            if  ($nameId !== $userId ) {
+                $logger->error(
+                    sprintf('Requested GSSP user ID "%s" and tiqr authenticated user id "%s" do not match',
+                        $nameId,
+                        $userId)
+                );
+                $logger->info('Return authentication failed response');
+                $this->authenticationService->reject("Authentication failed");
+                return $this->authenticationService->replyToServiceProvider();
+            }
+
             $logger->info('Authentication is finalized, returning to SP');
             $this->authenticationService->authenticate();
 

@@ -22,6 +22,7 @@ namespace Surfnet\Tiqr\Tiqr\Legacy;
 
 use Exception;
 use Psr\Log\LoggerInterface;
+use Surfnet\GsspBundle\Service\AuthenticationService;
 use Surfnet\Tiqr\Exception\TiqrServerRuntimeException;
 use Surfnet\Tiqr\HealthCheck\HealthCheckResultDto;
 use Surfnet\Tiqr\Service\TimeoutHelper;
@@ -221,12 +222,31 @@ final class TiqrService implements TiqrServiceInterface
     }
 
     /**
+     * @see TiqrServiceInterface::getAuthenticatedUser()
+     */
+    public function getAuthenticatedUser(): string
+    {
+        $this->initSession();
+        $authenticatedUserId = $this->tiqrService->getAuthenticatedUser($this->session->getId());
+        if ($authenticatedUserId === null) {
+            throw new TiqrServerRuntimeException('No authenticated user');
+        }
+
+        return $authenticatedUserId;
+    }
+
+    /**
      * @see TiqrServiceInterface::isAuthenticated()
      */
     public function isAuthenticated(): bool
     {
         $this->initSession();
-        return $this->tiqrService->getAuthenticatedUser($this->session->getId()) !== null;
+        $authenticatedUserId = $this->tiqrService->getAuthenticatedUser($this->session->getId());
+        if ($authenticatedUserId === null) {
+            return false;
+        }
+
+        return true;
     }
 
     /**

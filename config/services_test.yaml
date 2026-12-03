@@ -24,7 +24,7 @@ services:
         class: Surfnet\Tiqr\Features\Framework\FileValueStore
         public: true
         arguments:
-            $filePath: '/var/www/html/var/gssp_store.json'
+            $filePath: '%kernel.project_dir%/var/gssp_store.json'
 
     Surfnet\Tiqr\Features\Context\TiqrContext:
         autowire: true

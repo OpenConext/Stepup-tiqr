@@ -29,14 +29,14 @@ use TypeError;
 
 class ExpirationHelper implements ExpirationHelperInterface
 {
-    private readonly CoreDateTime $now;
-
+    /**
+     * @param CoreDateTime|null $now Fixed point in time (for testing). When omitted the current time is read on
+     *                               every check, so a long-lived instance never compares against a stale clock.
+     */
     public function __construct(
         private readonly Configuration $configuration,
-        ?CoreDateTime $now = null
+        private readonly ?CoreDateTime $now = null
     ) {
-        $now ??= DateTime::now();
-        $this->now = $now;
     }
 
     public function isExpired(CookieValue $cookieValue): bool
@@ -57,7 +57,9 @@ class ExpirationHelper implements ExpirationHelperInterface
             );
         }
 
-        if ($authenticationTimestamp > $this->now->getTimestamp()) {
+        $currentTimestamp = ($this->now ?? DateTime::now())->getTimestamp();
+
+        if ($authenticationTimestamp > $currentTimestamp) {
             throw new InvalidAuthenticationTimeException(
                 'The authentication time is from the future, which indicates the clock settings ' .
                 'are incorrect, or the time in the cookie value was tampered with.'
@@ -65,7 +67,6 @@ class ExpirationHelper implements ExpirationHelperInterface
         }
 
         $expirationTimestamp = $authenticationTimestamp + $this->configuration->lifetimeInSeconds;
-        $currentTimestamp = $this->now->getTimestamp();
 
         // Is the current time greater than the expiration time?
         return $currentTimestamp > $expirationTimestamp;
