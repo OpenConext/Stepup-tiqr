@@ -464,8 +464,22 @@ class TiqrContext implements Context
         $page = $session->getPage();
         $img = $page->find('css', 'div.qr img');
         $src = $img->getAttribute('src');
-        $qrcode = new QrReader($this->getFileContentsInsecure($src), QrReader::SOURCE_TYPE_BLOB);
+        $data = $this->getFileContentsInsecure($src);
+        if ($data === false || $data === '') {
+            throw new RuntimeException(sprintf('QR image %s returned no content', $src));
+        }
+        $qrcode = new QrReader($data, QrReader::SOURCE_TYPE_BLOB);
         $content = $qrcode->text();
+        if ($content === false) {
+            throw new RuntimeException(sprintf(
+                'Could not decode QR (src=%s, status=%d, type=%s, %d bytes, head=%s)',
+                $src,
+                $session->getStatusCode(),
+                (string) ($session->getResponseHeaders()['content-type'][0] ?? '?'),
+                strlen($data),
+                bin2hex(substr($data, 0, 16))
+            ));
+        }
         Assertion::startsWith($content, 'tiqrauth://');
         Assertion::eq(preg_match('/^tiqrauth:\/\/(?P<url>.*)/', $content, $matches), 1);
         if (isset($matches['url'])) {
